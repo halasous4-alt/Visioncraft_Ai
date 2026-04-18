@@ -1,6 +1,6 @@
-import { eq } from "drizzle-orm";
+import { eq, and } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
-import { InsertUser, users } from "../drizzle/schema";
+import { InsertUser, users, subscriptionPlans, userSubscriptions, usageTracking, generatedContent, brandCustomization } from "../drizzle/schema";
 import { ENV } from './_core/env';
 
 let _db: ReturnType<typeof drizzle> | null = null;
@@ -89,4 +89,151 @@ export async function getUserByOpenId(openId: string) {
   return result.length > 0 ? result[0] : undefined;
 }
 
-// TODO: add feature queries here as your schema grows.
+// Subscription Plans
+export async function getSubscriptionPlans() {
+  const db = await getDb();
+  if (!db) return [];
+  return await db.select().from(subscriptionPlans);
+}
+
+export async function getPlanBySlug(slug: string) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const result = await db.select().from(subscriptionPlans).where(eq(subscriptionPlans.slug, slug)).limit(1);
+  return result.length > 0 ? result[0] : undefined;
+}
+
+// User Subscriptions
+export async function getUserSubscription(userId: number) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const result = await db
+    .select()
+    .from(userSubscriptions)
+    .where(and(eq(userSubscriptions.userId, userId), eq(userSubscriptions.status, "active")))
+    .limit(1);
+  return result.length > 0 ? result[0] : undefined;
+}
+
+export async function createUserSubscription(userId: number, planId: number, stripeSubscriptionId?: string) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  
+  const endDate = new Date();
+  endDate.setMonth(endDate.getMonth() + 1);
+  
+  await db.insert(userSubscriptions).values({
+    userId,
+    planId,
+    status: "active",
+    startDate: new Date(),
+    endDate,
+    stripeSubscriptionId,
+  });
+}
+
+// Usage Tracking
+export async function getMonthlyUsage(userId: number, month: string) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const result = await db
+    .select()
+    .from(usageTracking)
+    .where(and(eq(usageTracking.userId, userId), eq(usageTracking.month, month)))
+    .limit(1);
+  return result.length > 0 ? result[0] : undefined;
+}
+
+export async function incrementUsage(userId: number, month: string, type: "imagesUsed" | "textsUsed" | "audioUsed" | "analysisUsed") {
+  const db = await getDb();
+  if (!db) return;
+  
+  const existing = await getMonthlyUsage(userId, month);
+  if (existing) {
+    await db
+      .update(usageTracking)
+      .set({ [type]: existing[type] + 1 })
+      .where(and(eq(usageTracking.userId, userId), eq(usageTracking.month, month)));
+  } else {
+    const newUsage: any = {
+      userId,
+      month,
+      imagesUsed: 0,
+      textsUsed: 0,
+      audioUsed: 0,
+      analysisUsed: 0,
+    };
+    newUsage[type] = 1;
+    await db.insert(usageTracking).values(newUsage);
+  }
+}
+
+// Generated Content
+export async function saveGeneratedContent(userId: number, type: "image" | "text" | "audio" | "analysis", title: string, prompt?: string, content?: string, storageUrl?: string) {
+  const db = await getDb();
+  if (!db) return;
+  
+  await db.insert(generatedContent).values({
+    userId,
+    type,
+    title,
+    prompt,
+    content,
+    storageUrl,
+    createdAt: new Date(),
+  });
+}
+
+export async function getUserContent(userId: number, limit = 10) {
+  const db = await getDb();
+  if (!db) return [];
+  
+  return await db
+    .select()
+    .from(generatedContent)
+    .where(eq(generatedContent.userId, userId))
+    .limit(limit)
+    .orderBy((t) => t.createdAt);
+}
+
+// Brand Customization
+export async function getBrandCustomization(userId: number) {
+  const db = await getDb();
+  if (!db) return undefined;
+  
+  const result = await db
+    .select()
+    .from(brandCustomization)
+    .where(eq(brandCustomization.userId, userId))
+    .limit(1);
+  return result.length > 0 ? result[0] : undefined;
+}
+
+export async function saveBrandCustomization(userId: number, brandName?: string, logoUrl?: string, primaryColor?: string, secondaryColor?: string, accentColor?: string) {
+  const db = await getDb();
+  if (!db) return;
+  
+  const existing = await getBrandCustomization(userId);
+  if (existing) {
+    await db
+      .update(brandCustomization)
+      .set({
+        brandName,
+        logoUrl,
+        primaryColor,
+        secondaryColor,
+        accentColor,
+        updatedAt: new Date(),
+      })
+      .where(eq(brandCustomization.userId, userId));
+  } else {
+    await db.insert(brandCustomization).values({
+      userId,
+      brandName,
+      logoUrl,
+      primaryColor,
+      secondaryColor,
+      accentColor,
+    });
+  }
+}
