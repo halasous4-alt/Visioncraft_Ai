@@ -1,5 +1,13 @@
 {
   "version": "7",
   "dialect": "mysql",
-  "entries": []
+  "entries": [
+    {
+      "idx": 0,
+      "version": "5",
+      "when": 1776497446021,
+      "tag": "0000_curly_killraven",
+      "breakpoints": true
+    }
+  ]
 }
